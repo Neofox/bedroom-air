@@ -51,6 +51,8 @@ Environment="BEDROOM_WEATHER_LONGITUDE=YOUR_LONGITUDE"
 
 The Pi requests [Open-Meteo](https://open-meteo.com/en/docs) hourly model estimates for the neighborhood. Only the coordinates and requested weather variables go to the provider. At startup and daily it checks the previous 14 days back to the start of the indoor archive, then checks recent hours once an hour. Failed requests retry after 15 minutes. Existing estimates are retained and missing fields can be filled later.
 
+The **Live** dashboard also shows current sky conditions, outdoor temperature, wind, sea-level pressure and the difference from the latest indoor temperature. The Pi checks Open-Meteo every 15 minutes. The card shows the estimate time and can fall back to archived hourly weather during an outage. Set an optional neighborhood name with `Environment="BEDROOM_WEATHER_LABEL=Your neighborhood"` in the same systemd configuration.
+
 Open **Last night → Outdoor weather → Hourly weather and CO₂** in Safari. The indoor mean includes available samples in each UTC clock hour. The outdoor value is the model estimate at the start of that hour. The difference is indoor mean minus outdoor temperature in °C. Wind at 10 m is in m/s and degrees clockwise from north, indicating where it comes from. Pressure is adjusted to mean sea level in hPa. Outdoor temperature is at 2 m. All saved times are Unix seconds.
 
 For comparisons across weeks, `GET /api/weather?from=UNIX_SECONDS&to=UNIX_SECONDS` returns up to 31 days per request. The end is exclusive. Each hour includes indoor sample counts and explicit nulls for gaps. The existing MCP night report also includes the hourly pairs. Keep location settings local to each installation.

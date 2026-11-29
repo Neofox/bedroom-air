@@ -68,7 +68,48 @@ function bounds(period) {
   const b=Math.floor(Date.now()/1000)+1;
   return [b-Number(period)*3600,b];
 }
+const skyConditions = new Map([
+  [0,'Clear sky'],[1,'Mostly clear'],[2,'Partly cloudy'],[3,'Overcast'],[45,'Fog'],[48,'Freezing fog'],
+  [51,'Light drizzle'],[53,'Drizzle'],[55,'Heavy drizzle'],[56,'Light freezing drizzle'],[57,'Heavy freezing drizzle'],
+  [61,'Light rain'],[63,'Rain'],[65,'Heavy rain'],[66,'Light freezing rain'],[67,'Heavy freezing rain'],
+  [71,'Light snow'],[73,'Snow'],[75,'Heavy snow'],[77,'Snow grains'],[80,'Light rain showers'],
+  [81,'Rain showers'],[82,'Heavy rain showers'],[85,'Light snow showers'],[86,'Heavy snow showers'],
+  [95,'Thunderstorm'],[96,'Thunderstorm with hail'],[99,'Thunderstorm with heavy hail']
+]);
+let outdoor, weatherRefreshFailed=false;
+function renderWeather() {
+  const card=$('outdoor-card');
+  card.hidden=outdoor ? !outdoor.enabled : !weatherRefreshFailed;
+  if(card.hidden)return;
+  const w=outdoor?.conditions;
+  const hourly=outdoor?.basis==='hourly';
+  const stale=w && Date.now()/1000-w.time>(hourly?65:30)*60;
+  $('outdoor-place').textContent=outdoor?.place || '';
+  $('outdoor-temperature').textContent=fmt(w?.temperature_2m,1);
+  $('outdoor-condition').textContent=skyConditions.get(w?.weather_code) || '';
+  const directions=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  const speed=w?.wind_speed_10m, bearing=w?.wind_direction_10m;
+  const windFrom=Number.isFinite(bearing)?directions[Math.round(bearing/22.5)%16]:'';
+  $('outdoor-wind').textContent=speed===0?'Calm':[
+    windFrom, Number.isFinite(speed)?fmt(speed,1)+' m/s':''
+  ].filter(Boolean).join(' · ') || '—';
+  $('outdoor-pressure').textContent=Number.isFinite(w?.pressure_msl)?fmt(w.pressure_msl,1)+' hPa':'—';
+  const delta=Number.isFinite(live?.temperature) && Number.isFinite(w?.temperature_2m) && !stale
+    ? Math.round((live.temperature-w.temperature_2m)*10)/10 : null;
+  $('outdoor-delta').textContent=delta===null?'—':(delta>0?'+':'')+fmt(delta,1)+' °C';
+  const stamp=w?new Date(w.time*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+  const basis=hourly?'Hourly estimate':'Weather estimate';
+  $('outdoor-time').textContent=w ? basis+' · '+stamp+((stale || weatherRefreshFailed)?' · Update delayed':'')
+    : weatherRefreshFailed?'Weather unavailable':'Waiting for weather';
+}
+async function getWeather(){
+  try{outdoor=await getJSON('/api/weather/current');weatherRefreshFailed=false;}
+  catch{weatherRefreshFailed=true;}
+  renderWeather();
+  setTimeout(getWeather,60000);
+}
 function renderLive() {
+  renderWeather();
   $('co2').textContent=fmt(live?.co2);
   $('temp').textContent=fmt(live?.temperature,1);$('rh').textContent=fmt(live?.humidity,1);
   $('lux').textContent=fmt(live?.lux,Number.isFinite(live?.lux)&&live.lux<10?1:0);
@@ -179,4 +220,4 @@ function inspectDrop(start,end) {
   requestAnimationFrame(()=>document.querySelector('.history').scrollIntoView({block:'start'}));
 }
 function redraw(){document.querySelectorAll('[data-icon]').forEach(drawIcon);drawDial();renderHistory();}
-window.addEventListener('resize',redraw);redraw();getLive();getHistory();
+window.addEventListener('resize',redraw);redraw();getLive();getHistory();getWeather();

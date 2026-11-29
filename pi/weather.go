@@ -37,6 +37,22 @@ func parseWeatherSite(lat, lon string) (*weatherSite, error) {
 	return &weatherSite{lat + "," + lon, lat, lon}, nil
 }
 
+func fetchWeather(ctx context.Context, client *http.Client, endpoint string, q url.Values, result any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("Open-Meteo returned %s", res.Status)
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(result)
+}
+
 type weatherSeries struct {
 	Time        []int64    `json:"time"`
 	Temperature []*float64 `json:"temperature_2m"`
@@ -54,22 +70,10 @@ func (site weatherSite) sync(ctx context.Context, db *sql.DB, client *http.Clien
 		q.Set("past_hours", "3")
 		q.Set("forecast_hours", "1")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+q.Encode(), nil)
-	if err != nil {
-		return err
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("Open-Meteo returned %s", res.Status)
-	}
 	var data struct {
 		Hourly weatherSeries `json:"hourly"`
 	}
-	if err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&data); err != nil {
+	if err := fetchWeather(ctx, client, endpoint, q, &data); err != nil {
 		return err
 	}
 	h := data.Hourly
