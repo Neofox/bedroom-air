@@ -179,6 +179,18 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	weather, configErr := parseWeatherSite(os.Getenv("BEDROOM_WEATHER_LATITUDE"), os.Getenv("BEDROOM_WEATHER_LONGITUDE"))
+	if configErr != nil {
+		log.Printf("Outdoor weather disabled: %v", configErr)
+	}
+	if weather != nil {
+		if _, err := db.Exec(weatherSchema); err != nil {
+			log.Printf("Outdoor weather disabled: %v", err)
+			weather = nil
+		} else {
+			go weather.record(ctx, db)
+		}
+	}
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatal(err)
@@ -194,7 +206,8 @@ func main() {
 		w.Write(page)
 	})
 	mux.HandleFunc("GET /api/history", history(db))
-	mux.HandleFunc("GET /api/night", nightReport(db))
+	mux.HandleFunc("GET /api/night", nightReport(db, weather))
+	mux.HandleFunc("GET /api/weather", weatherHistory(db, weather))
 	mux.HandleFunc("GET /api/airing", airingReport(db))
 	mux.HandleFunc("GET /api/live", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

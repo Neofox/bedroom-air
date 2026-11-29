@@ -39,6 +39,22 @@ sudo sqlite3 /var/lib/bedroom-air/readings.sqlite ".backup /var/backups/bedroom-
 
 Move the backup to private storage. The HTTP dashboard is intended for your home Wi-Fi and has no sign-in. Keep it on the LAN.
 
+## Outdoor weather
+
+Set your neighborhood's approximate coordinates on the Pi with `sudo systemctl edit bedroom-air`. Enter this configuration with your own decimal degrees, then run `sudo systemctl restart bedroom-air`. A blank configuration leaves weather collection off.
+
+```ini
+[Service]
+Environment="BEDROOM_WEATHER_LATITUDE=YOUR_LATITUDE"
+Environment="BEDROOM_WEATHER_LONGITUDE=YOUR_LONGITUDE"
+```
+
+The Pi requests [Open-Meteo](https://open-meteo.com/en/docs) hourly model estimates for the neighborhood. Only the coordinates and requested weather variables go to the provider. At startup and daily it checks the previous 14 days back to the start of the indoor archive, then checks recent hours once an hour. Failed requests retry after 15 minutes. Existing estimates are retained and missing fields can be filled later.
+
+Open **Last night → Outdoor weather → Hourly weather and CO₂** in Safari. The indoor mean includes available samples in each UTC clock hour. The outdoor value is the model estimate at the start of that hour. The difference is indoor mean minus outdoor temperature in °C. Wind at 10 m is in m/s and degrees clockwise from north, indicating where it comes from. Pressure is adjusted to mean sea level in hPa. Outdoor temperature is at 2 m. All saved times are Unix seconds.
+
+For comparisons across weeks, `GET /api/weather?from=UNIX_SECONDS&to=UNIX_SECONDS` returns up to 31 days per request. The end is exclusive. Each hour includes indoor sample counts and explicit nulls for gaps. The existing MCP night report also includes the hourly pairs. Keep location settings local to each installation.
+
 ## Optional Apple Home pairing
 
 On the Pi:

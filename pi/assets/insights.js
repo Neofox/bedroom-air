@@ -48,6 +48,29 @@
     c.setAttribute('aria-label','CO₂ from 20:00 to 08:00. Peak '+fmt(stats.peak)+' ppm at '+timeLabel(stats.peakAt)+'.');
   }
 
+  function showWeather(weather) {
+    $('night-weather').hidden = !weather;
+    if (!weather) return;
+    const available = weather.hours.filter(h => Number.isFinite(h.outdoor_c));
+    const temps = available.map(h => h.outdoor_c);
+    $('weather-summary').textContent = temps.length
+      ? degrees(Math.min(...temps))+' to '+degrees(Math.max(...temps))+' outside · '+available.length+' of '+weather.hours.length+' hours with outdoor temperature'
+      : 'No outdoor temperatures are saved for these hours.';
+    const body = $('weather-hours');
+    body.replaceChildren();
+    const number = (v, digits) => Number.isFinite(v) ? fmt(v, digits) : '—';
+    const directions = ['N','NE','E','SE','S','SW','W','NW'];
+    for (const h of weather.hours) {
+      const row = body.insertRow();
+      const bearing = h.wind_ms === 0 ? 'calm' : Number.isFinite(h.wind_from_deg)
+        ? directions[Math.round(h.wind_from_deg / 45) % 8] : '—';
+      for (const value of [timeLabel(h.hour_start_unix),number(h.mean_co2_ppm,0),number(h.outdoor_c,1),
+        number(h.indoor_minus_outdoor_c,1),number(h.wind_ms,1)+' '+bearing,number(h.pressure_msl_hpa,1)]) {
+        row.insertCell().textContent = value;
+      }
+    }
+  }
+
   function showNight(data) {
     report=data;
     const s=data.stats, partial=data.asOf<data.end;
@@ -70,6 +93,7 @@
     $('night-above').textContent=s.covered ? duration(s.above) : '—';
     $('night-coverage').textContent=duration(s.covered);
     $('night-elapsed').textContent='of '+duration(elapsed)+(partial?' elapsed':' overnight');
+    showWeather(data.weather);
     const week=$('night-week');
     if(data.typicalPeak==null){
       week.textContent='Building your baseline · '+data.comparisonNights+' of 3 nights ready. Each needs at least 80% CO₂ coverage.';

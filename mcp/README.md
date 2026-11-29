@@ -15,6 +15,8 @@ codex mcp add bedroom-air -- "$PWD/build/bedroom-air-mcp"
 
 Open a new Codex chat and ask **“What’s the CO₂ in my bedroom right now?”** If you use a different dashboard address, append `-dashboard http://YOUR-PI:8080` to the registration command. The program uses the same network connection to the Pi as Safari. There is no additional network listener. To disconnect it from Codex, run `codex mcp remove bedroom-air`.
 
+When outdoor weather is enabled on the Pi, ask “What was the wind and indoor–outdoor temperature difference during last night's CO₂ peak?” The night report includes the hourly Open-Meteo estimates, paired bedroom averages and sample counts.
+
 | Ask | What the tool reads |
 | --- | --- |
 | “What are the CO₂, temperature, humidity, and light right now?” | Current values with the Pi's poll time. A missing sensor value is null. An offline sensor or a timestamp more than 30 seconds from the Mac's clock produces an error. |

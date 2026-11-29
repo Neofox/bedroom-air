@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"math"
 	"net/http"
 	"slices"
@@ -113,7 +114,7 @@ func summarizeNight(rows []reading, threshold int) nightStats {
 	return s
 }
 
-func nightReport(db *sql.DB) http.HandlerFunc {
+func nightReport(db *sql.DB, site *weatherSite) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		q := r.URL.Query()
@@ -156,7 +157,14 @@ func nightReport(db *sql.DB) http.HandlerFunc {
 		}
 		latest, _, _ := nightWindow("latest", now)
 		last, _, _ := nightWindow("last", now)
-		writeReport(w, map[string]any{"start": start.Unix(), "end": end.Unix(), "asOf": now.Unix(), "date": start.Format(time.DateOnly),
+		var outdoor *weatherReport
+		if site != nil {
+			outdoor, err = site.report(r.Context(), db, start.Unix(), min(now.Unix()+1, end.Unix()))
+			if err != nil {
+				log.Printf("Read overnight weather: %v", err)
+			}
+		}
+		writeReport(w, map[string]any{"weather": outdoor, "start": start.Unix(), "end": end.Unix(), "asOf": now.Unix(), "date": start.Format(time.DateOnly),
 			"last": last.Format(time.DateOnly), "latest": latest.Format(time.DateOnly), "stats": s, "threshold": threshold,
 			"comparisonNights": len(peaks), "typicalPeak": typical, "samples": rows})
 	}

@@ -40,6 +40,12 @@
    <section><h3>Time at or above</h3><select id="night-threshold" aria-label="CO₂ threshold"><option value="800">800 ppm</option><option value="1000">1,000 ppm</option><option value="1200">1,200 ppm</option><option value="1500" selected>1,500 ppm</option><option value="2000">2,000 ppm</option></select><strong id="night-above"></strong></section>
    <section><h3>CO₂ coverage</h3><strong id="night-coverage"></strong><span id="night-elapsed"></span></section>
   </div>
+  <section id="night-weather" class="comparison" hidden><h3>Outdoor weather</h3>
+   <p id="weather-summary"></p>
+   <details><summary>Hourly weather and CO₂</summary>
+    <div class="weather-scroll" tabindex="0" aria-label="Hourly readings"><table><thead><tr><th>Hour</th><th>Mean CO₂<br>ppm</th><th>Outdoor<br>°C</th><th>Indoor − outdoor<br>°C</th><th>Wind from<br>m/s</th><th>Sea-level pressure<br>hPa</th></tr></thead><tbody id="weather-hours"></tbody></table></div>
+    <small>Neighborhood estimates from <a href="https://open-meteo.com/">Open-Meteo</a>. Indoor values are hourly averages. A dash means the value is unavailable.</small>
+   </details></section>
   <div class="comparison"><h3>Compared with last week</h3><p id="night-week"></p></div>
  </div>
  <a id="tonight-shortcut" class="report-link" href="#tonight" hidden>See tonight so far ↗</a>
