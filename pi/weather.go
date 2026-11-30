@@ -17,7 +17,22 @@ import (
 const weatherURL = "https://api.open-meteo.com/v1/forecast"
 const weatherSchema = `CREATE TABLE IF NOT EXISTS outdoor_weather (
 	site TEXT NOT NULL, t INTEGER NOT NULL, temperature_c REAL, wind_ms REAL,
-	wind_from_deg REAL, pressure_msl_hpa REAL, PRIMARY KEY(site,t)) WITHOUT ROWID`
+	wind_from_deg REAL, pressure_msl_hpa REAL, weather_code INTEGER, PRIMARY KEY(site,t)) WITHOUT ROWID`
+
+func initWeatherSchema(db *sql.DB) error {
+	if _, err := db.Exec(weatherSchema); err != nil {
+		return err
+	}
+	var present bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('outdoor_weather') WHERE name='weather_code')").Scan(&present); err != nil {
+		return err
+	}
+	if present {
+		return nil
+	}
+	_, err := db.Exec("ALTER TABLE outdoor_weather ADD COLUMN weather_code INTEGER")
+	return err
+}
 
 type weatherSite struct {
 	key                 string
@@ -54,6 +69,7 @@ func fetchWeather(ctx context.Context, client *http.Client, endpoint string, q u
 }
 
 type weatherSeries struct {
+	Code        []*int     `json:"weather_code"`
 	Time        []int64    `json:"time"`
 	Temperature []*float64 `json:"temperature_2m"`
 	Wind        []*float64 `json:"wind_speed_10m"`
@@ -62,7 +78,7 @@ type weatherSeries struct {
 }
 
 func (site weatherSite) sync(ctx context.Context, db *sql.DB, client *http.Client, endpoint string, now time.Time, backfill bool) error {
-	q := url.Values{"latitude": {site.latitude}, "longitude": {site.longitude}, "hourly": {"temperature_2m,wind_speed_10m,wind_direction_10m,pressure_msl"}, "wind_speed_unit": {"ms"}, "timeformat": {"unixtime"}, "timezone": {"GMT"}}
+	q := url.Values{"latitude": {site.latitude}, "longitude": {site.longitude}, "hourly": {"temperature_2m,wind_speed_10m,wind_direction_10m,pressure_msl,weather_code"}, "wind_speed_unit": {"ms"}, "timeformat": {"unixtime"}, "timezone": {"GMT"}}
 	if backfill {
 		q.Set("past_days", "14")
 		q.Set("forecast_days", "1")
@@ -78,7 +94,7 @@ func (site weatherSite) sync(ctx context.Context, db *sql.DB, client *http.Clien
 	}
 	h := data.Hourly
 	n := len(h.Time)
-	if n == 0 || len(h.Temperature) != n || len(h.Wind) != n || len(h.Direction) != n || len(h.Pressure) != n {
+	if n == 0 || len(h.Temperature) != n || len(h.Wind) != n || len(h.Direction) != n || len(h.Pressure) != n || len(h.Code) != n {
 		return fmt.Errorf("incomplete Open-Meteo hourly arrays")
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -91,11 +107,12 @@ func (site weatherSite) sync(ctx context.Context, db *sql.DB, client *http.Clien
 		return err
 	}
 	start := first / 3600 * 3600
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO outdoor_weather(site,t,temperature_c,wind_ms,wind_from_deg,pressure_msl_hpa)
-		VALUES(?,?,?,?,?,?) ON CONFLICT(site,t) DO UPDATE SET
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO outdoor_weather(site,t,temperature_c,wind_ms,wind_from_deg,pressure_msl_hpa,weather_code)
+		VALUES(?,?,?,?,?,?,?) ON CONFLICT(site,t) DO UPDATE SET
 		temperature_c=coalesce(temperature_c,excluded.temperature_c),wind_ms=coalesce(wind_ms,excluded.wind_ms),
-		wind_from_deg=coalesce(wind_from_deg,excluded.wind_from_deg),pressure_msl_hpa=coalesce(pressure_msl_hpa,excluded.pressure_msl_hpa)
-		WHERE temperature_c IS NULL OR wind_ms IS NULL OR wind_from_deg IS NULL OR pressure_msl_hpa IS NULL`)
+		wind_from_deg=coalesce(wind_from_deg,excluded.wind_from_deg),pressure_msl_hpa=coalesce(pressure_msl_hpa,excluded.pressure_msl_hpa),
+		weather_code=coalesce(weather_code,excluded.weather_code)
+		WHERE temperature_c IS NULL OR wind_ms IS NULL OR wind_from_deg IS NULL OR pressure_msl_hpa IS NULL OR weather_code IS NULL`)
 	if err != nil {
 		return err
 	}
@@ -107,7 +124,7 @@ func (site weatherSite) sync(ctx context.Context, db *sql.DB, client *http.Clien
 		if t < start || t > now.Unix() {
 			continue
 		}
-		if _, err = stmt.ExecContext(ctx, site.key, t, h.Temperature[i], h.Wind[i], h.Direction[i], h.Pressure[i]); err != nil {
+		if _, err = stmt.ExecContext(ctx, site.key, t, h.Temperature[i], h.Wind[i], h.Direction[i], h.Pressure[i], h.Code[i]); err != nil {
 			return err
 		}
 	}
@@ -140,6 +157,9 @@ func (site weatherSite) record(ctx context.Context, db *sql.DB) {
 // Outdoor estimates are instantaneous at the stated hour. Indoor means use
 // observations within that hour clipped to the requested half-open time range.
 type pairedHour struct {
+	Code          *int     `json:"weather_code"`
+	CO2Change     *int     `json:"co2_change_ppm"`
+	CO2Span       *int64   `json:"co2_span_seconds"`
 	Hour          int64    `json:"hour_start_unix"`
 	CO2           *float64 `json:"mean_co2_ppm"`
 	CO2Samples    int      `json:"co2_samples"`
@@ -162,12 +182,15 @@ func (site weatherSite) report(ctx context.Context, db *sql.DB, from, to int64) 
 		SELECT ?/3600*3600 UNION ALL SELECT t+3600 FROM hours WHERE t+3600<?
 	), indoor AS (
 		SELECT t/3600*3600 AS hour, avg(co2) AS co2, count(co2) AS nc,
-		       avg(temperature) AS temp, count(temperature) AS nt
+		       avg(temperature) AS temp, count(temperature) AS nt,
+		       min(t) FILTER (WHERE co2 IS NOT NULL) AS first_t, max(t) FILTER (WHERE co2 IS NOT NULL) AS last_t
 		FROM readings WHERE t>=? AND t<? GROUP BY t/3600
 	)
 	SELECT h.t,round(i.co2,1),coalesce(i.nc,0),round(i.temp,2),coalesce(i.nt,0),w.temperature_c,
-	       round(i.temp-w.temperature_c,2),w.wind_ms,w.wind_from_deg,w.pressure_msl_hpa
+	       round(i.temp-w.temperature_c,2),w.wind_ms,w.wind_from_deg,w.pressure_msl_hpa,w.weather_code,
+	       CASE WHEN i.nc>=2 THEN last.co2-first.co2 END, i.last_t-i.first_t
 	FROM hours h LEFT JOIN indoor i ON i.hour=h.t
+	LEFT JOIN readings first ON first.t=i.first_t LEFT JOIN readings last ON last.t=i.last_t
 	LEFT JOIN outdoor_weather w ON w.site=? AND w.t=h.t ORDER BY h.t`, from, to, from, to, site.key)
 	if err != nil {
 		return nil, err
@@ -176,7 +199,7 @@ func (site weatherSite) report(ctx context.Context, db *sql.DB, from, to int64) 
 	result := weatherReport{Source: "Open-Meteo hourly neighbourhood weather model", Hours: []pairedHour{}}
 	for rows.Next() {
 		var h pairedHour
-		if err := rows.Scan(&h.Hour, &h.CO2, &h.CO2Samples, &h.Indoor, &h.IndoorSamples, &h.Outdoor, &h.Delta, &h.Wind, &h.Direction, &h.Pressure); err != nil {
+		if err := rows.Scan(&h.Hour, &h.CO2, &h.CO2Samples, &h.Indoor, &h.IndoorSamples, &h.Outdoor, &h.Delta, &h.Wind, &h.Direction, &h.Pressure, &h.Code, &h.CO2Change, &h.CO2Span); err != nil {
 			return nil, err
 		}
 		result.Hours = append(result.Hours, h)

@@ -78,9 +78,9 @@ func (feed *currentWeatherFeed) latest(ctx context.Context, db *sql.DB, site *we
 		return c, "current", nil
 	}
 	var h outdoorConditions
-	err := db.QueryRowContext(ctx, `SELECT t,temperature_c,wind_ms,wind_from_deg,pressure_msl_hpa FROM outdoor_weather
-		WHERE site=? AND t<=? AND (temperature_c IS NOT NULL OR wind_ms IS NOT NULL OR wind_from_deg IS NOT NULL OR pressure_msl_hpa IS NOT NULL)
-		ORDER BY t DESC LIMIT 1`, site.key, now.Unix()).Scan(&h.Time, &h.Temperature, &h.Wind, &h.Direction, &h.Pressure)
+	err := db.QueryRowContext(ctx, `SELECT t,temperature_c,wind_ms,wind_from_deg,pressure_msl_hpa,weather_code FROM outdoor_weather
+		WHERE site=? AND t<=? AND (temperature_c IS NOT NULL OR wind_ms IS NOT NULL OR wind_from_deg IS NOT NULL OR pressure_msl_hpa IS NOT NULL OR weather_code IS NOT NULL)
+		ORDER BY t DESC LIMIT 1`, site.key, now.Unix()).Scan(&h.Time, &h.Temperature, &h.Wind, &h.Direction, &h.Pressure, &h.Code)
 	if err == nil && (c == nil || h.Time > c.Time) {
 		return &h, "hourly", nil
 	}

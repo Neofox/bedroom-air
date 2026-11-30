@@ -185,7 +185,7 @@ func main() {
 	}
 	var outside currentWeatherFeed
 	if weather != nil {
-		if _, err := db.Exec(weatherSchema); err != nil {
+		if err := initWeatherSchema(db); err != nil {
 			log.Printf("Outdoor weather disabled: %v", err)
 			weather = nil
 		} else {

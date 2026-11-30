@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+func TestWeatherSchemaAddsCodeToExistingArchive(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE outdoor_weather(site TEXT,t INTEGER,temperature_c REAL,wind_ms REAL,wind_from_deg REAL,pressure_msl_hpa REAL,PRIMARY KEY(site,t)) WITHOUT ROWID;
+	INSERT INTO outdoor_weather VALUES ('test',3600,4,2,180,1020)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := initWeatherSchema(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var temp float64
+	var code *int
+	if err := db.QueryRow("SELECT temperature_c,weather_code FROM outdoor_weather WHERE site='test' AND t=3600").Scan(&temp, &code); err != nil || temp != 4 || code != nil {
+		t.Fatal(temp, code, err)
+	}
+}
+
 func TestWeatherSiteCoordinates(t *testing.T) {
 	for _, pair := range [][2]string{{"", "0"}, {"10", ""}, {"NaN", "2"}, {"91", "0"}, {"0", "181"}} {
 		if _, err := parseWeatherSite(pair[0], pair[1]); err == nil {
@@ -48,7 +71,7 @@ func TestHourlyWeatherBackfillAndPairing(t *testing.T) {
 			t.Error(q)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"hourly": map[string]any{
-			"time": times, "temperature_2m": temp, "wind_speed_10m": []float64{1, 2, 3, 4},
+			"weather_code": []any{1, 0, nil, 3}, "time": times, "temperature_2m": temp, "wind_speed_10m": []float64{1, 2, 3, 4},
 			"wind_direction_10m": directions, "pressure_msl": []float64{1000, 1002, 1005, 1003}}})
 	}))
 	defer server.Close()
@@ -70,13 +93,13 @@ func TestHourlyWeatherBackfillAndPairing(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	a, b, c := out.Hours[0], out.Hours[1], out.Hours[2]
-	if a.Hour != 3600 || a.CO2Samples != 2 || *a.CO2 != 900 || *a.Indoor != 21 || *a.Delta != 17 || *a.Wind != 2 || *a.Direction != 355 || *a.Pressure != 1002 {
+	if a.Code == nil || *a.Code != 0 || *a.CO2Change != 200 || *a.CO2Span != 60 || a.Hour != 3600 || a.CO2Samples != 2 || *a.CO2 != 900 || *a.Indoor != 21 || *a.Delta != 17 || *a.Wind != 2 || *a.Direction != 355 || *a.Pressure != 1002 {
 		t.Fatal(a)
 	}
-	if b.Indoor != nil || b.Delta != nil || *b.Outdoor != -2 || *b.Direction != 5 {
+	if b.Code != nil || b.CO2Change != nil || *b.CO2Span != 0 || b.Indoor != nil || b.Delta != nil || *b.Outdoor != -2 || *b.Direction != 5 {
 		t.Fatal(b)
 	}
-	if c.CO2 != nil || c.IndoorSamples != 1 || c.Outdoor != nil || c.Delta != nil {
+	if c.CO2Span != nil || c.CO2Change != nil || c.CO2 != nil || c.IndoorSamples != 1 || c.Outdoor != nil || c.Delta != nil {
 		t.Fatal(c)
 	}
 	other, _ := parseWeatherSite("2", "2")

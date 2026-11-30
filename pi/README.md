@@ -55,7 +55,7 @@ The **Live** dashboard also shows current sky conditions, outdoor temperature, w
 
 Open **Last night → Outdoor weather → Hourly weather and CO₂** in Safari. The indoor mean includes available samples in each UTC clock hour. The outdoor value is the model estimate at the start of that hour. The difference is indoor mean minus outdoor temperature in °C. Wind at 10 m is in m/s and degrees clockwise from north, indicating where it comes from. Pressure is adjusted to mean sea level in hPa. Outdoor temperature is at 2 m. All saved times are Unix seconds.
 
-For comparisons across weeks, `GET /api/weather?from=UNIX_SECONDS&to=UNIX_SECONDS` returns up to 31 days per request. The end is exclusive. Each hour includes indoor sample counts and explicit nulls for gaps. The existing MCP night report also includes the hourly pairs. Keep location settings local to each installation.
+For comparisons across weeks, `GET /api/weather?from=UNIX_SECONDS&to=UNIX_SECONDS` returns up to 31 days per request. The end is exclusive. Each hour includes its WMO weather code, indoor sample counts, first-to-last CO₂ change in ppm and the elapsed seconds between those CO₂ readings. Positive change means CO₂ rose. With fewer than two CO₂ readings the change is null. Older weather codes are filled where the provider backfill is available. The existing MCP night report also includes the hourly pairs. Keep location settings local to each installation.
 
 ## Optional Apple Home pairing
 

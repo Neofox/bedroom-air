@@ -37,6 +37,9 @@ func (d dashboard) get(ctx context.Context, path string, query url.Values, targe
 	if res.StatusCode == http.StatusServiceUnavailable && path == "live" {
 		return errors.New("the Pi is reachable but the bedroom sensor is offline")
 	}
+	if res.StatusCode == http.StatusServiceUnavailable && path == "weather" {
+		return errors.New("outdoor weather is unavailable or not configured on the Pi")
+	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("dashboard %s returned HTTP %d", path, res.StatusCode)
 	}
@@ -167,10 +170,12 @@ func main() {
 		log.Fatal("provide an http(s) dashboard base URL without credentials, query, or fragment")
 	}
 	d := dashboard{base, &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	server := mcp.NewServer(&mcp.Implementation{Name: "bedroom-air", Version: "1.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "bedroom-air", Version: "1.2.0"}, nil)
 	mcp.AddTool(server, tool("get_home_status", "Read the bedroom sensor now. The timestamp is the Pi's poll time. A null measurement is unavailable."), d.live)
 	mcp.AddTool(server, tool("get_recent_readings", "Read saved one-minute bedroom samples. Times are Unix seconds; CO₂ is ppm, temperature °C, humidity %RH, light lux. Missing samples are gaps."), d.recent)
 	mcp.AddTool(server, tool("get_historical_readings", "Get a plot-ready bedroom air curve for an explicit time range of up to 48 hours. Each row includes its interval start (t), archived sample count (n), CO₂ in ppm, temperature in °C, relative humidity in percent, and light in lux. Each point is the mean of available observations in that interval; null means no measurement. Use a 1-minute interval for the most detail."), d.historical)
+	mcp.AddTool(server, tool("get_current_weather", "Read the latest neighborhood weather estimate saved or cached by the Pi, including temperature, WMO weather code, wind, sea-level pressure and freshness."), d.currentWeather)
+	mcp.AddTool(server, tool("get_historical_weather", "Compare weather and bedroom CO₂ for an explicit past date range of up to 31 days. Each hour includes wind, temperature, WMO weather code, sea-level pressure, indoor–outdoor temperature difference, mean CO₂, its first-to-last change, elapsed sample span and counts. A positive change is buildup in ppm. Follow next_start_time with the original end until all pages have been read."), d.historicalWeather)
 	mcp.AddTool(server, tool("get_night_report", "Summarize a bedroom night (20:00–08:00 Pi local time). Peak is ppm; above and covered are observed seconds. Times are Unix seconds. Report coverage alongside results."), d.night)
 	mcp.AddTool(server, tool("get_airing_events", "List inferred airing events from CO₂ drops, with temperatures in °C and recovery when available. Times are Unix seconds, covered is seconds. No window sensor or energy meter is involved."), d.airing)
 	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
