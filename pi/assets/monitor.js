@@ -200,7 +200,8 @@ function renderHistory(){
   const tip=$('tip');tip.hidden=true;
   if(!values.length)return;
   const divisor=10**m.digits;
-  const min=summary[0], max=summary[2], raw=Math.max(m.floor,max-min);
+  const rangeValues=compare&&compareSamples.length?values.concat(compareSamples.map(v=>v[metric]).filter(v=>Number.isFinite(v))):values;
+  const min=Math.min(...rangeValues), max=Math.max(...rangeValues), raw=Math.max(m.floor,max-min);
   const yMin=Math.max(metric==='temperature'?-Infinity:0, Math.floor((min-raw*.14)*divisor)/divisor);
   const yMax=Math.max(yMin+m.floor,Math.ceil((max+raw*.14)*divisor)/divisor);
   const x=t=>l+(t-from)/(to-from)*(r-l), y=v=>bot-(v-yMin)/(yMax-yMin)*(bot-top);
@@ -234,6 +235,14 @@ function renderHistory(){
     g.beginPath();group.forEach((s,i)=>{if(i)g.lineTo(x(s.t),y(s[metric]));else g.moveTo(x(s.t),y(s[metric]));});g.lineWidth=2.5;g.lineJoin='round';g.strokeStyle=metricColor(m);g.stroke();
     if(group.length===1){g.fillStyle=metricColor(m);g.beginPath();g.arc(x(first.t),y(first[metric]),2.7,0,Math.PI*2);g.fill();}
   }
+  let group=[];
+  for(const s of samples){if(!Number.isFinite(s[metric])||(group.length&&s.t-group[group.length-1].t>100)){segment(group);group=[];}if(Number.isFinite(s[metric]))group.push(s);}
+  segment(group);
+  const point=data.find(s=>s.t===picked)||data[data.length-1],px=x(point.t),py=y(point[metric]);
+  if(picked!==null){g.strokeStyle=metricColor(m);g.lineWidth=1;g.setLineDash([3,3]);g.beginPath();g.moveTo(px,top);g.lineTo(px,bot);g.stroke();g.setLineDash([]);
+    tip.textContent=clock(point.t)+' · '+fmt(point[metric],m.digits)+' '+m.unit;tip.hidden=false;
+    tip.style.left=Math.max(1,Math.min(w-tip.offsetWidth-1,px-tip.offsetWidth/2))+'px';tip.style.top=Math.max(0,py-34)+'px';}
+  g.fillStyle=metricColor(m);g.strokeStyle=isDark()?'#1e1b2a':'#fff';g.lineWidth=2;g.beginPath();g.arc(px,py,4.5,0,2*Math.PI);g.fill();g.stroke();
   if(compare&&compareSamples.length){
     const cg=isDark()?'#8a8296':'#9a93a8';
     let cgroup=[];
@@ -245,14 +254,6 @@ function renderHistory(){
     for(const s of compareSamples){if(cgroup.length&&s.t-cgroup[cgroup.length-1].t>100){drawCompare(cgroup);cgroup=[];}cgroup.push(s);}
     drawCompare(cgroup);
   }
-  let group=[];
-  for(const s of samples){if(!Number.isFinite(s[metric])||(group.length&&s.t-group[group.length-1].t>100)){segment(group);group=[];}if(Number.isFinite(s[metric]))group.push(s);}
-  segment(group);
-  const point=data.find(s=>s.t===picked)||data[data.length-1],px=x(point.t),py=y(point[metric]);
-  if(picked!==null){g.strokeStyle=metricColor(m);g.lineWidth=1;g.setLineDash([3,3]);g.beginPath();g.moveTo(px,top);g.lineTo(px,bot);g.stroke();g.setLineDash([]);
-    tip.textContent=clock(point.t)+' · '+fmt(point[metric],m.digits)+' '+m.unit;tip.hidden=false;
-    tip.style.left=Math.max(1,Math.min(w-tip.offsetWidth-1,px-tip.offsetWidth/2))+'px';tip.style.top=Math.max(0,py-34)+'px';}
-  g.fillStyle=metricColor(m);g.strokeStyle=isDark()?'#1e1b2a':'#fff';g.lineWidth=2;g.beginPath();g.arc(px,py,4.5,0,2*Math.PI);g.fill();g.stroke();
 }
 function selectMetric(key){metric=key;picked=null;document.querySelectorAll('[data-metric]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.metric===key)));renderHistory();if(compare)getCompare();}
 function inspectPointer(e){
