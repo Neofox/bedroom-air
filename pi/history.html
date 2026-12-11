@@ -37,7 +37,8 @@
 <section class="history">
  <div class="chart-head"><div><h2>History</h2><p id="period-caption"></p></div>
  <div class="period-control"><select id="period" aria-label="History period"><option value="0.5">30 minutes</option><option value="1">1 hour</option><option value="12">12 hours</option><option value="24">24 hours</option><option value="night">Choose a night</option></select><input hidden type="date" id="night" aria-label="Night starting date"></div></div>
- <div class="tabs" role="group" aria-label="Chart measurement"><button data-metric="co2" aria-pressed="true">CO₂</button><button data-metric="temperature" aria-pressed="false">Temperature</button><button data-metric="humidity" aria-pressed="false">Humidity</button><button data-metric="lux" aria-pressed="false">Light</button></div>
+ <div class="tabs" role="group" aria-label="Chart measurement"><button data-metric="co2" aria-pressed="true">CO₂</button><button data-metric="temperature" aria-pressed="false">Temperature</button><button data-metric="humidity" aria-pressed="false">Humidity</button><button data-metric="lux" aria-pressed="false">Light</button><button id="compare-toggle" aria-pressed="false" title="Overlay the same hours from yesterday">Compare last night</button></div>
+ <div class="legend" id="compare-legend" hidden><span class="swatch solid"></span>Tonight<span class="swatch dashed"></span>Last night, same hours</div>
  <div id="plot-wrap"><canvas id="plot" tabindex="0" aria-label="Interactive chart. Touch or use the arrow keys to inspect a saved reading."></canvas><div id="tip" hidden></div><div class="empty" id="empty" hidden></div></div>
  <div class="summary"><div><span>Lowest</span><b id="low">—</b></div><div><span>Average</span><b id="avg">—</b></div><div><span>Highest</span><b id="high">—</b></div></div>
 </section>

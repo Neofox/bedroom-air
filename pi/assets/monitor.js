@@ -1,9 +1,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const metrics = {
-  co2: {label:'Carbon dioxide',unit:'ppm',color:'#7952c0',fill:'#ede5fc',darkColor:'#a78bfa',darkFill:'rgba(167,139,250,.28)',floor:40,digits:0},
-  temperature: {label:'Temperature',unit:'°C',color:'#b65c3c',fill:'#fae5d8',darkColor:'#f0956b',darkFill:'rgba(240,149,107,.28)',floor:1,digits:1},
-  humidity: {label:'Humidity',unit:'%',color:'#21866d',fill:'#d5eee5',darkColor:'#4ec9a7',darkFill:'rgba(78,201,167,.28)',floor:3,digits:1},
+  co2: {label:'Carbon dioxide',unit:'ppm',color:'#7952c0',fill:'#ede5fc',darkColor:'#a78bfa',darkFill:'rgba(167,139,250,.28)',floor:40,digits:0,band:[400,800],bandLabel:'Comfortable up to 800 ppm',lines:[{v:1000,color:'#d99a2b',label:'1,000'},{v:1500,color:'#d96a4b',label:'1,500'}]},
+  temperature: {label:'Temperature',unit:'°C',color:'#b65c3c',fill:'#fae5d8',darkColor:'#f0956b',darkFill:'rgba(240,149,107,.28)',floor:1,digits:1,band:[20,23],bandLabel:'Comfortable 20–23 °C'},
+  humidity: {label:'Humidity',unit:'%',color:'#21866d',fill:'#d5eee5',darkColor:'#4ec9a7',darkFill:'rgba(78,201,167,.28)',floor:3,digits:1,band:[40,60],bandLabel:'Comfortable 40–60 %'},
   lux: {label:'Room light',unit:'lx',color:'#997119',fill:'#f7edc4',darkColor:'#e8c15a',darkFill:'rgba(232,193,90,.28)',floor:5,digits:1}
 };
 const isDark = () => document.documentElement.dataset.theme === 'dark';
@@ -35,7 +35,7 @@ const clock = t => new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minut
 const day = d => d.toLocaleDateString([], {month:'short',day:'numeric'});
 const fmt = (v,d=0) => Number.isFinite(v)?v.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
 const localDate = d => [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-let metric='co2', samples=[], live=null, recent=[], from=0, to=0, seq=0, picked=null, liveTimer, historyTimer;
+let metric='co2', samples=[], compareSamples=[], compare=false, live=null, recent=[], from=0, to=0, seq=0, picked=null, liveTimer, historyTimer;
 let dropWindow = null;
 const initially = new Date(), evening = new Date(initially);
 if (evening.getHours()<20) evening.setDate(evening.getDate()-1);
@@ -160,6 +160,14 @@ async function getLive(){
   try{live=await getJSON('/api/live');}catch{live=null;}
   renderLive();liveTimer=setTimeout(getLive,4000);
 }
+async function getCompare(){
+  if(!compare){compareSamples=[];return;}
+  try{
+    const data=await getJSON('/api/history?from='+(from-86400)+'&to='+(to-86400));
+    compareSamples=data.filter(s=>Number.isFinite(s[metric])).map(s=>({...s,t:s.t+86400}));
+  }catch{compareSamples=[];}
+  renderHistory();
+}
 async function getHistory(){
   clearTimeout(historyTimer);const id=++seq,period=$('period').value;
   $('night').hidden=period!=='night';const [a,b]=bounds(period);
@@ -177,6 +185,7 @@ async function getHistory(){
   }
   from=a;to=b;
   $('period-caption').textContent=day(new Date(a*1000))+' · '+clock(a)+' – '+clock(b);
+  if(compare)getCompare();
   if(picked!==null&&!samples.some(s=>s.t===picked))picked=null;
   renderHistory();if(live)renderLive();historyTimer=setTimeout(getHistory,30000);
 }
@@ -195,6 +204,21 @@ function renderHistory(){
   const yMin=Math.max(metric==='temperature'?-Infinity:0, Math.floor((min-raw*.14)*divisor)/divisor);
   const yMax=Math.max(yMin+m.floor,Math.ceil((max+raw*.14)*divisor)/divisor);
   const x=t=>l+(t-from)/(to-from)*(r-l), y=v=>bot-(v-yMin)/(yMax-yMin)*(bot-top);
+  if(m.band){
+    const bandTop=Math.max(top,y(m.band[1])), bandBot=Math.min(bot,y(m.band[0]));
+    if(bandBot>bandTop){
+      g.fillStyle=isDark()?'rgba(78,201,167,.13)':'rgba(38,152,121,.09)';
+      g.fillRect(l,bandTop,r-l,bandBot-bandTop);
+      g.fillStyle=isDark()?'#7fc8ab':'#2f7a5e';g.font='10px system-ui';g.textAlign='left';g.textBaseline='top';
+      g.fillText(m.bandLabel,l+5,bandTop+4);
+    }
+  }
+  if(m.lines)for(const line of m.lines){
+    if(line.v<yMin||line.v>yMax)continue;
+    const yy=y(line.v);
+    g.strokeStyle=line.color;g.setLineDash([5,4]);g.lineWidth=1;g.beginPath();g.moveTo(l,yy);g.lineTo(r,yy);g.stroke();g.setLineDash([]);
+    g.fillStyle=line.color;g.font='10px system-ui';g.textAlign='right';g.textBaseline='bottom';g.fillText(line.label,r-3,yy-2);
+  }
   g.font='11px system-ui';g.textBaseline='middle';
   for(let i=0;i<4;i++){const v=yMin+(yMax-yMin)*i/3,yy=y(v);g.strokeStyle=isDark()?'#2e2a3d':'#e7e4df';g.setLineDash([2,4]);g.beginPath();g.moveTo(l,yy);g.lineTo(r,yy);g.stroke();g.fillStyle=isDark()?'#a49fb2':'#686370';g.textAlign='right';g.fillText(fmt(v,m.digits),l-6,yy);}
   g.setLineDash([]);
@@ -210,6 +234,17 @@ function renderHistory(){
     g.beginPath();group.forEach((s,i)=>{if(i)g.lineTo(x(s.t),y(s[metric]));else g.moveTo(x(s.t),y(s[metric]));});g.lineWidth=2.5;g.lineJoin='round';g.strokeStyle=metricColor(m);g.stroke();
     if(group.length===1){g.fillStyle=metricColor(m);g.beginPath();g.arc(x(first.t),y(first[metric]),2.7,0,Math.PI*2);g.fill();}
   }
+  if(compare&&compareSamples.length){
+    const cg=isDark()?'#8a8296':'#9a93a8';
+    let cgroup=[];
+    const drawCompare=grp=>{
+      if(!grp.length)return;
+      g.beginPath();grp.forEach((s,i)=>{if(i)g.lineTo(x(s.t),y(s[metric]));else g.moveTo(x(s.t),y(s[metric]));});
+      g.lineWidth=2;g.lineJoin='round';g.strokeStyle=cg;g.setLineDash([5,4]);g.stroke();g.setLineDash([]);
+    };
+    for(const s of compareSamples){if(cgroup.length&&s.t-cgroup[cgroup.length-1].t>100){drawCompare(cgroup);cgroup=[];}cgroup.push(s);}
+    drawCompare(cgroup);
+  }
   let group=[];
   for(const s of samples){if(!Number.isFinite(s[metric])||(group.length&&s.t-group[group.length-1].t>100)){segment(group);group=[];}if(Number.isFinite(s[metric]))group.push(s);}
   segment(group);
@@ -219,7 +254,7 @@ function renderHistory(){
     tip.style.left=Math.max(1,Math.min(w-tip.offsetWidth-1,px-tip.offsetWidth/2))+'px';tip.style.top=Math.max(0,py-34)+'px';}
   g.fillStyle=metricColor(m);g.strokeStyle=isDark()?'#1e1b2a':'#fff';g.lineWidth=2;g.beginPath();g.arc(px,py,4.5,0,2*Math.PI);g.fill();g.stroke();
 }
-function selectMetric(key){metric=key;picked=null;document.querySelectorAll('[data-metric]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.metric===key)));renderHistory();}
+function selectMetric(key){metric=key;picked=null;document.querySelectorAll('[data-metric]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.metric===key)));renderHistory();if(compare)getCompare();}
 function inspectPointer(e){
   const valid=samples.filter(s=>Number.isFinite(s[metric]));if(!valid.length)return;
   const rect=$('plot').getBoundingClientRect(),t=from+(e.clientX-rect.left-45)/(rect.width-55)*(to-from);
@@ -234,6 +269,13 @@ $('plot').onkeydown=e=>{
   else{let i=picked===null?valid.length-1:valid.findIndex(s=>s.t===picked);picked=valid[Math.min(valid.length-1,Math.max(0,i+(e.key==='ArrowLeft'?-1:1)))].t;}renderHistory();
 };
 document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>selectMetric(b.dataset.metric));
+const compareBtn=$('compare-toggle');
+if(compareBtn)compareBtn.onclick=()=>{
+  compare=!compare;
+  compareBtn.setAttribute('aria-pressed',String(compare));
+  $('compare-legend').hidden=!compare;
+  if(compare)getCompare();else{compareSamples=[];renderHistory();}
+};
 $('period').onchange=$('night').onchange=()=>{picked=null;getHistory();};
 function inspectDrop(start,end) {
   dropWindow=[start,end];
